@@ -1,0 +1,36 @@
+// Build settings for the Mantracks app target. Edit here rather than in Xcode's build settings
+// editor so changes stay reviewable.
+
+PRODUCT_NAME = Mantracks
+PRODUCT_BUNDLE_IDENTIFIER = com.agilepc.mantracks
+MARKETING_VERSION = 0.1.0
+CURRENT_PROJECT_VERSION = 1
+INFOPLIST_FILE = Mantracks/Info.plist
+
+// Signing: Xcode manages the provisioning profile for this team (registering devices and the App
+// ID as needed). Simulator builds are signed to run locally.
+DEVELOPMENT_TEAM = Q9GND772LL
+CODE_SIGN_STYLE = Automatic
+CODE_SIGN_IDENTITY = Apple Development
+
+// iPhone and iPad, iOS only; Apple silicon arm64 for devices and simulators.
+SDKROOT = iphoneos
+SUPPORTED_PLATFORMS = iphoneos iphonesimulator
+SUPPORTS_MACCATALYST = NO
+SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO
+SUPPORTS_XR_DESIGNED_FOR_IPHONE_IPAD = NO
+TARGETED_DEVICE_FAMILY = 1,2
+IPHONEOS_DEPLOYMENT_TARGET = 17.0
+ARCHS = arm64
+EXCLUDED_ARCHS[sdk=iphonesimulator*] = x86_64
+
+// The Rust static library (copied into the products directory by ios/build-rust.sh, which the
+// "Build Rust" phase runs) and the system libraries it needs, as reported by
+// `cargo rustc --crate-type staticlib -- --print native-static-libs`. If a new Rune feature adds a
+// framework and linking fails with undefined symbols, rerun that and add it here.
+OTHER_LDFLAGS = $(inherited) -framework AVFoundation -framework AudioToolbox -framework CoreFoundation -framework CoreGraphics -framework CoreMedia -framework CoreText -framework CoreVideo -framework Foundation -framework IOSurface -framework Metal -framework Network -framework PhotosUI -framework QuartzCore -framework Security -framework UIKit -framework UniformTypeIdentifiers -lobjc -liconv
+
+// The build phase runs cargo, which reads and writes outside the sandbox (target/, ~/.cargo).
+ENABLE_USER_SCRIPT_SANDBOXING = NO
+ENABLE_DEBUG_DYLIB = NO
+DEAD_CODE_STRIPPING = YES

@@ -1,0 +1,102 @@
+#!/usr/bin/env bash
+# Build and run the iOS app from the command line (the same project Xcode opens).
+#
+# Usage:
+#   scripts/ios sim [name]       Build, install and launch on a simulator (default: iPhone 16 Pro;
+#                                e.g. "iPad Pro 13-inch (M4)"), opening Simulator.app
+#   scripts/ios device [name]    Build, install and launch on a USB/Wi-Fi paired device
+#                                (default: the first connected physical device)
+#   scripts/ios build [sim|device]  Build only
+#   scripts/ios devices          List simulators and connected devices
+#   scripts/ios open             Open the Xcode project
+#
+# Set CONFIGURATION=Release for an optimised build (default: Debug).
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+PROJECT="$ROOT/ios/Mantracks.xcodeproj"
+SCHEME=Mantracks
+BUNDLE_ID="$(awk -F' = ' '/^PRODUCT_BUNDLE_IDENTIFIER/{print $2}' "$ROOT/ios/Mantracks/Mantracks.xcconfig")"
+CONFIGURATION="${CONFIGURATION:-Debug}"
+DERIVED="$ROOT/target/xcode"
+DEFAULT_SIM="iPhone 16 Pro"
+
+die() { echo "ios: $*" >&2; exit 1; }
+
+xcb() {
+  xcodebuild -project "$PROJECT" -scheme "$SCHEME" -configuration "$CONFIGURATION" \
+    -derivedDataPath "$DERIVED" "$@" build | { grep -E '^(error|warning: [^p]|\*\* BUILD)|: error:' || true; }
+  [ "${PIPESTATUS[0]}" -eq 0 ] || die "xcodebuild failed (rerun the xcodebuild command without the filter for the full log)"
+}
+
+sim_udid() {
+  local name="$1"
+  xcrun simctl list devices available -j | python3 -c '
+import json, sys
+name = sys.argv[1]
+for runtime, devs in json.load(sys.stdin)["devices"].items():
+    for d in devs:
+        if d["name"] == name or d["udid"] == name:
+            print(d["udid"]); sys.exit(0)
+sys.exit(1)' "$name" || die "no available simulator named '$name' (see: scripts/ios devices)"
+}
+
+device_udid() {
+  local want="${1:-}" json
+  json="$(mktemp)"
+  xcrun devicectl list devices -j "$json" >/dev/null 2>&1 || die "devicectl failed"
+  python3 -c '
+import json, sys
+want = sys.argv[2]
+for d in json.load(open(sys.argv[1]))["result"]["devices"]:
+    hw, props = d.get("hardwareProperties", {}), d.get("deviceProperties", {})
+    if hw.get("reality") != "physical" or d.get("connectionProperties", {}).get("pairingState") != "paired":
+        continue
+    if want and want not in (props.get("name"), hw.get("udid"), d.get("identifier")):
+        continue
+    print(hw["udid"]); sys.exit(0)
+sys.exit(1)' "$json" "$want" || { rm -f "$json"; die "no paired device ${want:+named '$want' }found (connect it, unlock it, and trust this Mac)"; }
+  rm -f "$json"
+}
+
+cmd="${1:-}"; shift || true
+case "$cmd" in
+  sim)
+    udid="$(sim_udid "${1:-$DEFAULT_SIM}")"
+    xcb -destination "platform=iOS Simulator,id=$udid"
+    xcrun simctl boot "$udid" 2>/dev/null || true
+    # Show it: Simulator.app on older Xcodes, DeviceHub.app on Xcode 27. Not required to run.
+    open -a Simulator --args -CurrentDeviceUDID "$udid" 2>/dev/null \
+      || open -a "/Applications/Xcode.app/Contents/Applications/DeviceHub.app" 2>/dev/null \
+      || echo "ios: could not open a simulator window; the app still runs (screenshot: xcrun simctl io $udid screenshot out.png)"
+    xcrun simctl bootstatus "$udid" >/dev/null
+    xcrun simctl install "$udid" "$DERIVED/Build/Products/$CONFIGURATION-iphonesimulator/Mantracks.app"
+    xcrun simctl launch --terminate-running-process "$udid" "$BUNDLE_ID"
+    ;;
+  device)
+    udid="$(device_udid "${1:-}")"
+    # -allowProvisioning*: let Xcode create/refresh the development profile and register new devices.
+    xcb -destination "platform=iOS,id=$udid" -allowProvisioningUpdates -allowProvisioningDeviceRegistration
+    xcrun devicectl device install app --device "$udid" "$DERIVED/Build/Products/$CONFIGURATION-iphoneos/Mantracks.app" >/dev/null
+    xcrun devicectl device process launch --terminate-existing --device "$udid" "$BUNDLE_ID"
+    ;;
+  build)
+    case "${1:-sim}" in
+      sim) xcb -destination "generic/platform=iOS Simulator" ;;
+      device) xcb -destination "generic/platform=iOS" -allowProvisioningUpdates ;;
+      *) die "build target must be sim or device" ;;
+    esac
+    ;;
+  devices)
+    xcrun simctl list devices available
+    echo
+    xcrun devicectl list devices
+    ;;
+  open)
+    open "$PROJECT"
+    ;;
+  *)
+    sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//'
+    [ -z "$cmd" ] || [ "$cmd" = -h ] || [ "$cmd" = --help ] || exit 1
+    ;;
+esac

@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+# Headless verification, no simulator, device or Xcode build needed:
+#   1. `cargo test`: UI tests on Rune's headless runtime (taps, touch scrolling, safe areas,
+#      iPhone/iPad sizes, rotation).
+#   2. `cargo check` for the iOS device and simulator targets, so iOS-only code (`cfg(target_os =
+#      "ios")`) still compiles.
+#   3. Snapshots of the real renderer at iPhone and iPad sizes in target/snap/, for looking at.
+# Pass --quick to skip the iOS checks and snapshots.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+cargo test --quiet
+
+[ "${1:-}" = --quick ] && exit 0
+
+export IPHONEOS_DEPLOYMENT_TARGET=17.0
+for target in aarch64-apple-ios aarch64-apple-ios-sim; do
+  cargo check --quiet --lib --target "$target"
+done
+
+cargo build --quiet
+mkdir -p target/snap
+snap() { target/debug/mantracks --snap "target/snap/$1.png" "${@:2}" 2>/dev/null; }
+snap iphone-light --size 393x852 --scale 3 --theme light
+snap iphone-dark --size 393x852 --scale 3 --theme dark --scene selected
+snap iphone-landscape --size 852x393 --scale 3 --theme dark
+snap ipad --size 1024x1366 --scale 2 --theme light
+echo "ok: tests pass, iOS targets compile, snapshots in target/snap/"
