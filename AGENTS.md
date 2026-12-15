@@ -1,6 +1,7 @@
 # Mantracks
 
-iPhone + iPad app whose entire UI is one Rust crate using [Rune](https://github.com/anomalyco/rune)
+Manga update tracker (MangaDex, Dynasty, Comix → one merged feed with read state) for iPhone +
+iPad. The entire app is one Rust crate using [Rune](https://github.com/anomalyco/rune)
 (pinned by git rev in `Cargo.toml`). iOS is the only shipping platform; the macOS window and the
 headless runtime exist for development and verification. Version control is jj (colocated git).
 
@@ -25,6 +26,25 @@ changes; build for iOS only when the change touches the iOS side or the user ask
 for a new target or profile compiles all of Rune (about a minute); later builds are incremental.
 
 ## How the pieces fit
+
+- App: `Source` plugins (`src/sources/`) return `Release`s; `Library` (`src/library.rs`) keeps
+  them, merges titles (union–find on normalised titles, cross-site ids, manual links/splits) and
+  chapters, and computes the `Feed`; `State` in `src/lib.rs` owns both and the UI actions.
+  Network, Keychain and disk run on threads in `src/sync.rs`; results arrive via `AppSpec.poll`.
+- The library is `~/Library/Application Support/com.agilepc.mantracks/library.json` (inside the
+  app container on iOS). `--snap` and `scripts/check` set `RUNE_DIRS_ROOT` and use `--scene`s from
+  `src/demo.rs`, so they never read it. Headless runs never fetch: fetching starts in
+  `App::on_ready`, which headless renders and tests skip.
+- Never put credentials in code, fixtures or the library: accounts go through `src/secrets.rs`
+  (Rune `credentials`, Keychain). Unit tests use an in-memory store.
+- Parsers are tested against trimmed real responses in `src/sources/fixtures/`. To see what a
+  site returns now: `cargo run -- fetch [source]`.
+- HTTP is `ureq` + rustls with the `ring` provider (MangaDex requires TLS 1.3, which Apple's
+  Secure Transport behind `native-tls` lacks; aws-lc-rs needs CMake to cross-compile). Keep a
+  non-browser User-Agent: MangaDex sends spoofed browser UAs to a challenge page.
+- Comix fights scrapers (signed requests from VM-obfuscated JS, captcha login, frequent changes).
+  The app reads only its server-rendered homepage JSON and, experimentally, a user-supplied
+  session cookie; don't add signature or captcha workarounds.
 
 - `src/lib.rs` owns `State`, `spec()` (title, default size, `--scene` presets) and `app()`;
   `start()` runs it everywhere. On iOS, `ios/Mantracks/main.c` calls the exported
