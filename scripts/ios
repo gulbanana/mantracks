@@ -23,10 +23,25 @@ DEFAULT_SIM="iPhone 16 Pro"
 
 die() { echo "ios: $*" >&2; exit 1; }
 
+if [ -t 1 ]; then BOLD=$'\033[1m' RESET=$'\033[0m'; else BOLD='' RESET=''; fi
+say() { printf '%s==> %s%s\n' "$BOLD" "$*" "$RESET"; }
+
+# Print a command (shell-quoted, copy-pasteable), then run it with its output shown.
+run() {
+  local line='' arg
+  for arg in "$@"; do
+    case "$arg" in
+      *[!A-Za-z0-9_./:=,@%+-]*|'') arg="'${arg//\'/\'\\\'\'}'" ;;
+    esac
+    line+="${line:+ }$arg"
+  done
+  printf '%s$ %s%s\n' "$BOLD" "$line" "$RESET"
+  "$@"
+}
+
 xcb() {
-  xcodebuild -project "$PROJECT" -scheme "$SCHEME" -configuration "$CONFIGURATION" \
-    -derivedDataPath "$DERIVED" "$@" build | { grep -E '^(error|warning: [^p]|\*\* BUILD)|: error:' || true; }
-  [ "${PIPESTATUS[0]}" -eq 0 ] || die "xcodebuild failed (rerun the xcodebuild command without the filter for the full log)"
+  run xcodebuild -project "$PROJECT" -scheme "$SCHEME" -configuration "$CONFIGURATION" \
+    -derivedDataPath "$DERIVED" "$@" build || die "xcodebuild failed"
 }
 
 sim_udid() {
@@ -62,23 +77,31 @@ sys.exit(1)' "$json" "$want" || { rm -f "$json"; die "no paired device ${want:+n
 cmd="${1:-}"; shift || true
 case "$cmd" in
   sim)
-    udid="$(sim_udid "${1:-$DEFAULT_SIM}")"
+    name="${1:-$DEFAULT_SIM}"
+    udid="$(sim_udid "$name")"
+    say "simulator '$name' is $udid ($CONFIGURATION)"
     xcb -destination "platform=iOS Simulator,id=$udid"
-    xcrun simctl boot "$udid" 2>/dev/null || true
+    # -b boots the simulator if it isn't already running, then waits until it is ready.
+    run xcrun simctl bootstatus "$udid" -b
     # Show it: Simulator.app on older Xcodes, DeviceHub.app on Xcode 27. Not required to run.
-    open -a Simulator --args -CurrentDeviceUDID "$udid" 2>/dev/null \
-      || open -a "/Applications/Xcode.app/Contents/Applications/DeviceHub.app" 2>/dev/null \
-      || echo "ios: could not open a simulator window; the app still runs (screenshot: xcrun simctl io $udid screenshot out.png)"
-    xcrun simctl bootstatus "$udid" >/dev/null
-    xcrun simctl install "$udid" "$DERIVED/Build/Products/$CONFIGURATION-iphonesimulator/Mantracks.app"
-    xcrun simctl launch --terminate-running-process "$udid" "$BUNDLE_ID"
+    devicehub="$(dirname "$(xcode-select -p)")/Applications/DeviceHub.app"
+    if open -Ra Simulator 2>/dev/null; then
+      run open -a Simulator --args -CurrentDeviceUDID "$udid"
+    elif [ -d "$devicehub" ]; then
+      run open -a "$devicehub"
+    else
+      echo "ios: no simulator window app; the app still runs (screenshot: xcrun simctl io $udid screenshot out.png)"
+    fi
+    run xcrun simctl install "$udid" "$DERIVED/Build/Products/$CONFIGURATION-iphonesimulator/Mantracks.app"
+    run xcrun simctl launch --terminate-running-process "$udid" "$BUNDLE_ID"
     ;;
   device)
     udid="$(device_udid "${1:-}")"
+    say "device ${1:+'$1' }is $udid ($CONFIGURATION)"
     # -allowProvisioning*: let Xcode create/refresh the development profile and register new devices.
     xcb -destination "platform=iOS,id=$udid" -allowProvisioningUpdates -allowProvisioningDeviceRegistration
-    xcrun devicectl device install app --device "$udid" "$DERIVED/Build/Products/$CONFIGURATION-iphoneos/Mantracks.app" >/dev/null
-    xcrun devicectl device process launch --terminate-existing --device "$udid" "$BUNDLE_ID"
+    run xcrun devicectl device install app --device "$udid" "$DERIVED/Build/Products/$CONFIGURATION-iphoneos/Mantracks.app"
+    run xcrun devicectl device process launch --terminate-existing --device "$udid" "$BUNDLE_ID"
     ;;
   build)
     case "${1:-sim}" in
@@ -88,12 +111,12 @@ case "$cmd" in
     esac
     ;;
   devices)
-    xcrun simctl list devices available
+    run xcrun simctl list devices available
     echo
-    xcrun devicectl list devices
+    run xcrun devicectl list devices
     ;;
   open)
-    open "$PROJECT"
+    run open "$PROJECT"
     ;;
   *)
     sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//'
