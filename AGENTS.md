@@ -69,7 +69,9 @@ headless CLI) and `examples/` (`ios-hello`, `frosted-bar`, `todo`).
   on a full-width wrapper outside any `max_w` column (see `view`) so landscape notches are cleared
   without wasting width.
 - Bumping Rune: `rune pins sync` moves `rune` and every `[patch.crates-io]` entry to one rev. The
-  "patch `winit` was not used" warning on macOS/iOS is expected (winit is only used on Linux).
+  `winit` patch was removed on purpose: only Linux uses winit, and on macOS/iOS the entry just
+  produced a "patch `winit` was not used" warning. A sync may add it back; decide then whether to
+  keep it.
 
 ## Headless tests (`src/tests.rs`)
 

@@ -14,7 +14,6 @@ rune = { git = "https://github.com/anomalyco/rune", rev = "1cea1088fa6374b094cf2
 wgpu = { git = "https://github.com/anomalyco/rune", rev = "1cea1088fa6374b094cf2aca89f90f50dca3ddb0" }
 wgpu-hal = { git = "https://github.com/anomalyco/rune", rev = "1cea1088fa6374b094cf2aca89f90f50dca3ddb0" }
 naga = { git = "https://github.com/anomalyco/rune", rev = "1cea1088fa6374b094cf2aca89f90f50dca3ddb0" }
-winit = { git = "https://github.com/anomalyco/rune", rev = "1cea1088fa6374b094cf2aca89f90f50dca3ddb0" }
 parley_engine = { git = "https://github.com/anomalyco/rune", rev = "1cea1088fa6374b094cf2aca89f90f50dca3ddb0" }
 
 # The library is an `rlib` for the desktop binary and tests; `ios/build-rust.sh` builds it as a
